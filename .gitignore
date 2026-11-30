@@ -1,0 +1,37 @@
+# Maven build outputs
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+
+# IDE & OS clutter
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+.DS_Store
+Thumbs.db
+
+# Logs & temporary files
+*.log
+*.tmp
+hs_err_pid*
+
+# Generated analysis & benchmark outputs
+results/
+demo-results/
+
+# Large raw & generated image datasets (reproducible via scripts/ and CLI)
+data/raw/bossbase/
+data/raw/bows2/
+data/raw/dresden/
+data/raw/raise/
+data/raw/kodak/
+data/covers/
+data/stego/
+data/pairs/
+data/generated/
