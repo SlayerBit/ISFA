@@ -50,10 +50,13 @@ public class BenchmarkRunner {
         }
 
         // Source-grouped split: first 60% train, remaining 40% unseen test
-        int splitIdx = Math.max(2, (int) Math.floor(photos.size() * 0.6));
+        int splitIdx = Math.max(1, (int) Math.floor(photos.size() * 0.6));
         List<Path> trainPhotos = photos.subList(0, splitIdx);
         List<Path> testPhotos = photos.subList(splitIdx, photos.size());
-        if (testPhotos.isEmpty()) testPhotos = trainPhotos;
+        if (testPhotos.isEmpty()) {
+            System.out.println("[!] Warning: < 2 images supplied; disjoint train/test split not possible (train/test overlap).");
+            testPhotos = trainPhotos;
+        }
 
         System.out.printf("[*] Real-Photo Payload Sweep Benchmark: %d total sources (%d train, %d unseen test)%n",
                 photos.size(), trainPhotos.size(), testPhotos.size());
@@ -124,9 +127,17 @@ public class BenchmarkRunner {
                 trainPhotos.size(), testCovers.size()));
 
         EvalMetrics cleanOnly = MetricsCalculator.compute(cleanRulePreds);
-        report.append(String.format(Locale.ROOT, "Unseen Clean Controls (N=%d): Specificity=%.1f%% | False Positive Rate=%.1f%% (FP=%d/%d)%n%n",
+        List<SamplePrediction> cleanSpamPreds = new ArrayList<>();
+        for (Double sp : cleanSpamScores) {
+            cleanSpamPreds.add(new SamplePrediction(false, sp >= 0.50, sp));
+        }
+        EvalMetrics cleanSpamOnly = MetricsCalculator.compute(cleanSpamPreds);
+        report.append(String.format(Locale.ROOT,
+                "Unseen Clean Controls (N=%d): Rule Spec=%.1f%% (FPR=%.1f%%, FP=%d/%d) | SPAM+ML Spec=%.1f%% (FPR=%.1f%%, FP=%d/%d)%n%n",
                 cleanOnly.total(), cleanOnly.specificity() * 100.0, cleanOnly.fpr() * 100.0,
-                cleanOnly.fp, cleanOnly.negatives()));
+                cleanOnly.fp, cleanOnly.negatives(),
+                cleanSpamOnly.specificity() * 100.0, cleanSpamOnly.fpr() * 100.0,
+                cleanSpamOnly.fp, cleanSpamOnly.negatives()));
 
         report.append(String.format(Locale.ROOT, "%-8s | %-20s | %-20s | %-20s | %-18s%n",
                 "BPP", "Seq LSB (Rec / AUC)", "Rand LSB (Rec / AUC)", "Match +/-1 (Rec/AUC)", "SPAM+ML (Rec/AUC)"));

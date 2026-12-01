@@ -370,18 +370,28 @@ public class Main {
         StringBuilder csv = new StringBuilder();
         csv.append("file,format,width,height,sha256,suspicion_level,max_rs,max_spa,ws_avg,jpeg_jsteg_p,jpeg_f5_beta\n");
 
+        List<String> jsonEntries = new ArrayList<>();
         for (Path p : files) {
+            String fName = p.getFileName().toString();
             try {
+                long fSize = Files.size(p);
+                if (fSize <= 0 || fSize > EvidenceHandler.MAX_FILE_SIZE_BYTES) {
+                    throw new IOException("File size out of safe bounds: " + fSize);
+                }
                 BufferedImage img = ImageIO.read(p.toFile());
                 if (img == null) {
-                    csv.append(p.getFileName()).append(",CORRUPT,0,0,,ERROR,0,0,0,0,0\n");
+                    System.out.printf("  %-32s -> ERROR (Corrupt or unreadable image)%n", fName);
+                    csv.append(escapeCsv(fName)).append(",CORRUPT,0,0,,ERROR,0,0,0,0,0\n");
+                    jsonEntries.add(String.format(Locale.ROOT,
+                            "  {\"file\": \"%s\", \"format\": \"CORRUPT\", \"width\": 0, \"height\": 0, \"suspicionLevel\": \"ERROR\"}",
+                            escapeJson(fName)));
                     continue;
                 }
-                String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                String n = fName.toLowerCase(Locale.ROOT);
                 boolean isJpg = n.endsWith(".jpg") || n.endsWith(".jpeg");
-                String fmt = isJpg ? "JPEG" : "PNG";
+                String fmt = isJpg ? "JPEG" : (n.endsWith(".bmp") ? "BMP" : ((n.endsWith(".tif") || n.endsWith(".tiff")) ? "TIFF" : "PNG"));
                 ForensicFindings ff = new ForensicFindings();
-                ff.setImageInfo(new ImageInfo(p.getFileName().toString(), p.toString(), fmt, Files.size(p), img.getWidth(), img.getHeight()));
+                ff.setImageInfo(new ImageInfo(fName, p.toString(), fmt, fSize, img.getWidth(), img.getHeight()));
                 ff.setEntropyResult(ent.analyze(img));
 
                 double maxRs = 0, maxSpa = 0, wsAvg = 0, jP = 0, f5B = 0;
@@ -401,21 +411,64 @@ public class Main {
                             Math.max(lr.getGreenStats().getSpaEstimatedPayloadRate(), lr.getBlueStats().getSpaEstimatedPayloadRate()));
                     wsAvg = sfr.getWsAvg();
                 }
-                fg.generateFindings(ff);
+                fg.generateFindings(ff, cli.getProfile(), null);
                 String sha = HashUtil.computeSha256(p);
                 System.out.printf(Locale.ROOT, "  %-32s [%-4s %4dx%-4d] -> %s%n",
-                        p.getFileName(), fmt, img.getWidth(), img.getHeight(), ff.getOverallSuspicionLevel());
+                        fName, fmt, img.getWidth(), img.getHeight(), ff.getOverallSuspicionLevel());
                 csv.append(String.format(Locale.ROOT, "%s,%s,%d,%d,%s,%s,%.4f,%.4f,%.4f,%.4f,%.4f%n",
-                        p.getFileName(), fmt, img.getWidth(), img.getHeight(), sha,
+                        escapeCsv(fName), fmt, img.getWidth(), img.getHeight(), sha,
+                        ff.getOverallSuspicionLevel(), maxRs, maxSpa, wsAvg, jP, f5B));
+                jsonEntries.add(String.format(Locale.ROOT,
+                        "  {\"file\": \"%s\", \"format\": \"%s\", \"width\": %d, \"height\": %d, \"sha256\": \"%s\", "
+                                + "\"suspicionLevel\": \"%s\", \"maxRs\": %.4f, \"maxSpa\": %.4f, \"wsAvg\": %.4f, "
+                                + "\"jpegJstegP\": %.4f, \"jpegF5Beta\": %.4f}",
+                        escapeJson(fName), fmt, img.getWidth(), img.getHeight(), sha,
                         ff.getOverallSuspicionLevel(), maxRs, maxSpa, wsAvg, jP, f5B));
             } catch (Exception ex) {
-                System.out.printf("  %-32s -> ERROR (%s)%n", p.getFileName(), ex.getMessage());
+                System.out.printf("  %-32s -> ERROR (%s)%n", fName, ex.getMessage());
+                csv.append(escapeCsv(fName)).append(",CORRUPT,0,0,,ERROR,0,0,0,0,0\n");
+                jsonEntries.add(String.format(Locale.ROOT,
+                        "  {\"file\": \"%s\", \"format\": \"CORRUPT\", \"width\": 0, \"height\": 0, \"suspicionLevel\": \"ERROR\", \"error\": \"%s\"}",
+                        escapeJson(fName), escapeJson(ex.getMessage())));
             }
         }
 
         Path outCsv = outDir.resolve("batch_results.csv");
         Files.writeString(outCsv, csv.toString());
-        System.out.println("[+] Batch CSV report saved to: " + outCsv);
+        Path outJson = outDir.resolve("batch_summary.json");
+        Files.writeString(outJson, "[\n" + String.join(",\n", jsonEntries) + "\n]\n");
+        System.out.println("[+] Batch CSV report saved to : " + outCsv);
+        System.out.println("[+] Batch JSON report saved to: " + outJson);
+    }
+
+    private static String escapeCsv(String field) {
+        if (field == null) return "";
+        if (field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r")) {
+            return "\"" + field.replace("\"", "\"\"") + "\"";
+        }
+        return field;
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        StringBuilder out = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\' -> out.append("\\\\");
+                case '"' -> out.append("\\\"");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                case '\b' -> out.append("\\b");
+                case '\f' -> out.append("\\f");
+                default -> {
+                    if (c < 0x20) out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    else out.append(c);
+                }
+            }
+        }
+        return out.toString();
     }
 
     private static void runVerifyCase(CliParser cli) throws IOException {

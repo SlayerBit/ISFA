@@ -67,13 +67,19 @@ public class DatasetEvaluator {
         List<SamplePrediction> highPreds = new ArrayList<>();
 
         int processed = 0;
+        int missingFiles = 0;
         for (Map<String, String> item : items) {
             String filePathStr = item.get("filePath");
             if (filePathStr == null) continue;
             Path imagePath = Paths.get(filePathStr);
             if (!Files.exists(imagePath)) {
-                imagePath = manifestPath.getParent().getParent().resolve(filePathStr);
-                if (!Files.exists(imagePath)) continue;
+                Path alt = (manifestPath.getParent() != null && manifestPath.getParent().getParent() != null)
+                        ? manifestPath.getParent().getParent().resolve(filePathStr) : null;
+                if (alt == null || !Files.exists(alt)) {
+                    missingFiles++;
+                    continue;
+                }
+                imagePath = alt;
             }
 
             String groundTruth = item.getOrDefault("groundTruthLabel", "CLEAN");
@@ -149,6 +155,14 @@ public class DatasetEvaluator {
             if (processed % 15 == 0 || processed == items.size()) {
                 System.out.printf("    Evaluated %d/%d images...%n", processed, items.size());
             }
+        }
+
+        if (missingFiles > 0) {
+            System.out.printf("[!] Warning: %d manifest image file(s) were missing on disk.%n", missingFiles);
+        }
+        if (processed == 0 && !items.isEmpty()) {
+            throw new IOException("No image files referenced by manifest were found on disk ("
+                    + missingFiles + " missing). Run 'bash scripts/fetch_datasets.sh' and 'generate-dataset' first.");
         }
 
         EvaluationSummary s = new EvaluationSummary();

@@ -79,7 +79,20 @@ public class CaseVerifier {
                 }
             }
 
+            // Cross-check manifest sha256Hash against intact audit_log HASH_CALCULATED entry
+            String loggedEvidenceHash = auditIntact ? extractAuditEvidenceHash(auditLog) : null;
+            if (auditIntact && (recordedHash == null || loggedEvidenceHash == null || !recordedHash.equalsIgnoreCase(loggedEvidenceHash))) {
+                copyVerified = false;
+                sb.append("  Manifest vs Audit Hash: FAIL (manifest sha256Hash mismatches audit log)\n");
+            } else if (auditIntact) {
+                sb.append("  Manifest vs Audit Hash: PASS\n");
+            }
+
             Map<String, String> recordedDeliverables = extractDeliverableHashes(json);
+            if (recordedDeliverables.isEmpty()) {
+                failed++;
+                sb.append("  Deliverable Hashes    : FAIL (missing or malformed deliverableHashes in case_manifest.json)\n");
+            }
             for (Map.Entry<String, String> e : recordedDeliverables.entrySet()) {
                 checked++;
                 Path target = caseDir.resolve(e.getKey());
@@ -97,8 +110,20 @@ public class CaseVerifier {
             sb.append("  Case Manifest JSON   : FAIL (missing case_manifest.json)\n");
         }
 
-        boolean pass = auditIntact && copyVerified && (failed == 0);
+        boolean pass = auditIntact && copyVerified && (checked > 0) && (failed == 0);
         return new VerificationSummary(pass, auditIntact, copyVerified, checked, failed, sb.toString());
+    }
+
+    private static String extractAuditEvidenceHash(Path auditLog) throws IOException {
+        if (!Files.exists(auditLog)) return null;
+        Pattern p = Pattern.compile("Original evidence SHA-256:\\s*([0-9a-fA-F]{64})");
+        for (String line : Files.readAllLines(auditLog)) {
+            if (line.contains("[" + AuditLogger.OP_HASH_CALCULATED)) {
+                Matcher m = p.matcher(line);
+                if (m.find()) return m.group(1);
+            }
+        }
+        return null;
     }
 
     private static String extractJsonString(String json, String key) {

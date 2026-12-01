@@ -103,10 +103,17 @@ public class AuditLogger {
             int prevIdx = line.indexOf(" [PREV:");
             int hashIdx = line.indexOf(" [HASH:");
             if (prevIdx == -1 || hashIdx == -1) continue;
+            if (hashIdx <= prevIdx) return false;
+            if (prevIdx + 7 + 64 > line.length() || hashIdx + 7 + 64 > line.length()) {
+                return false;
+            }
 
             String payload = line.substring(0, prevIdx);
             String recordedPrev = line.substring(prevIdx + 7, prevIdx + 7 + 64);
             String recordedHash = line.substring(hashIdx + 7, hashIdx + 7 + 64);
+            if (!recordedPrev.matches("^[0-9a-f]{64}$") || !recordedHash.matches("^[0-9a-f]{64}$")) {
+                return false;
+            }
 
             if (!expectedPrev.equals(recordedPrev)) return false;
             String computedHash = sha256Hex(recordedPrev + "|" + payload);

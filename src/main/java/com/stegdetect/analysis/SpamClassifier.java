@@ -38,7 +38,7 @@ public class SpamClassifier {
 
         double[] spam = sf.getSpamFeatures686();
         // Pooled SPAM summary statistics (cardinal & diagonal center mass, parity transition asymmetry)
-        double cardCenter = 0.0, diagCenter = 0.0, cardEdge = 0.0, parityAsym = 0.0;
+        double cardCenter = 0.0, diagCenter = 0.0, parityAsym = 0.0;
         if (spam != null && spam.length == 686) {
             for (int d1 = -1; d1 <= 1; d1++) {
                 for (int d2 = -1; d2 <= 1; d2++) {
@@ -52,7 +52,6 @@ public class SpamClassifier {
             for (int i = 0; i < 343; i++) {
                 int j = 342 - i;
                 parityAsym += Math.abs(spam[i] - spam[j]);
-                if (i < 49 || i >= 294) cardEdge += spam[i];
             }
         }
 

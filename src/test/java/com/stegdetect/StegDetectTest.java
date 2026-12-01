@@ -132,8 +132,8 @@ class StegDetectTest {
         assertTrue(pngResult.isEmpty());
         assertTrue(pngResult.getObservations().stream().anyMatch(o -> o.contains("No EXIF metadata")));
 
-        // Case B: Real JPEG if available in data/external
-        Path extJpeg = Paths.get("data/external/fruits.jpg");
+        // Case B: Real JPEG tracked in data/raw/external
+        Path extJpeg = Paths.get("data/raw/external/fruits.jpg");
         if (Files.exists(extJpeg)) {
             MetadataResult jpegResult = extractor.extract(extJpeg);
             assertNotNull(jpegResult);
@@ -852,6 +852,259 @@ class StegDetectTest {
         CliParser p6 = new CliParser();
         assertTrue(p6.parse(new String[]{"doctor"}));
         assertEquals("doctor", p6.getCommand());
+    }
+
+    // =========================================================================
+    // 33. CLI Parser Negative & Profile Validation Cases
+    // =========================================================================
+    @Test
+    @Order(33)
+    @DisplayName("33. CLI Parser: Rejects invalid commands, profiles, and trailing args cleanly")
+    void testCliParserNegativeAndProfileValidation() {
+        CliParser badCmd = new CliParser();
+        assertFalse(badCmd.parse(new String[]{"nonexistent"}));
+        assertNotNull(badCmd.getErrorMessage());
+
+        CliParser missingImg = new CliParser();
+        assertFalse(missingImg.parse(new String[]{"analyze"}));
+
+        CliParser badProfile = new CliParser();
+        assertFalse(badProfile.parse(new String[]{"analyze", "a.png", "--profile", "bogus"}));
+
+        CliParser trailingDoctor = new CliParser();
+        assertFalse(trailingDoctor.parse(new String[]{"doctor", "--unknown"}));
+
+        CliParser validProfile = new CliParser();
+        assertTrue(validProfile.parse(new String[]{"analyze", "a.png", "--profile", "strict", "--detectors", "rs,spa"}));
+        assertEquals("strict", validProfile.getProfile());
+        assertEquals("rs,spa", validProfile.getDetectorsFilter());
+    }
+
+    // =========================================================================
+    // 34. LSB Matching Pixel Boundaries & ROI Bounds
+    // =========================================================================
+    @Test
+    @Order(34)
+    @DisplayName("34. StegoEmbedder: LSB Matching handles 0/255 boundaries and rejects invalid ROIs")
+    void testLsbMatchingBoundariesAndRoiValidation() {
+        BufferedImage extreme = new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 32; x++) {
+                extreme.setRGB(x, y, (x % 2 == 0) ? 0x000000 : 0xFFFFFF);
+            }
+        }
+        byte[] payload = "BOUNDARY_CHECK_0_255".getBytes(StandardCharsets.UTF_8);
+        BufferedImage stego = StegoEmbedder.embedLsbMatching(extreme, payload, 4242L);
+        assertTrue(StegoEmbedder.verifyExtraction(stego, payload, true, 4242L));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> StegoEmbedder.embedInRegion(extreme, payload, 100, 100, 32, 32),
+                "Out-of-bounds ROI with 0 capacity must throw IllegalArgumentException");
+    }
+
+    // =========================================================================
+    // 35. JPEG DCT Parser Edge Cases & JSteg Classification
+    // =========================================================================
+    @Test
+    @Order(35)
+    @DisplayName("35. JPEG DCT Parser: Guards segLen<2 loop, recognizes SOF9/SOF10, and detects JSteg")
+    void testJpegParserEdgeCasesAndJsteg() throws IOException {
+        com.stegdetect.jpeg.JpegDctExtractor extractor = new com.stegdetect.jpeg.JpegDctExtractor();
+
+        // segLen == 0x0000 after 0xFF 0xE0 must terminate immediately, never infinite loop
+        byte[] malformedZeroLen = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x00, (byte) 0xFF, (byte) 0xD9};
+        com.stegdetect.jpeg.JpegDctExtractor.DctData zRes = extractor.extract(malformedZeroLen);
+        assertFalse(zRes.supportedBaseline);
+
+        // Arithmetic SOF9 marker (0xFF 0xC9) must be explicitly identified as unsupported
+        byte[] sof9 = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xC9, 0x00, 0x0B, 0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00};
+        com.stegdetect.jpeg.JpegDctExtractor.DctData aRes = extractor.extract(sof9);
+        assertFalse(aRes.supportedBaseline);
+        assertTrue(aRes.sofType.contains("SOF9"));
+
+        // Verify JSteg detection directly on JPEG
+        BufferedImage cover = DatasetManager.generateArtificialOrTexture(3, 384, 384);
+        Path jstegPath = tempDir.resolve("jsteg_test.jpg");
+        JpegStegEmbedder.writeStegoJpeg(cover, jstegPath, 0.85f, JpegStegEmbedder.Mode.JSTEG, 0.75, 707L);
+        JpegResult jr = new JpegStegAnalyzer().analyze(jstegPath);
+        assertTrue(jr.isSupportedBaseline());
+        assertTrue(jr.getJstegProgressiveMaxPValue() >= 0.90 || jr.getJstegPValue() >= 0.90 || jr.getCalibrationAcL1Divergence() >= 0.072);
+    }
+
+    // =========================================================================
+    // 36. ImageComparator Dimension Mismatch & Identical Files
+    // =========================================================================
+    @Test
+    @Order(36)
+    @DisplayName("36. ImageComparator: Reports identical INF PSNR and handles dimension mismatches")
+    void testImageComparatorEdgeCases() throws IOException {
+        BufferedImage a = DatasetManager.generatePhotographicScene(1, 64, 64);
+        BufferedImage b = DatasetManager.generatePhotographicScene(2, 80, 64);
+        Path pA = tempDir.resolve("cmp_a.png");
+        Path pB = tempDir.resolve("cmp_b.png");
+        ImageIO.write(a, "PNG", pA.toFile());
+        ImageIO.write(b, "PNG", pB.toFile());
+
+        Path sameOut = tempDir.resolve("cmp_same");
+        ComparisonResult same = new ImageComparator().compare(pA, pA, sameOut);
+        assertTrue(same.isIdenticalBytes());
+        assertTrue(Double.isInfinite(same.getPsnrDb()));
+        assertTrue(Files.readString(sameOut.resolve("comparison_summary.json")).contains("\"psnrDb\": null"));
+
+        Path mismatchOut = tempDir.resolve("cmp_mismatch");
+        ComparisonResult diffDim = new ImageComparator().compare(pA, pB, mismatchOut);
+        assertTrue(diffDim.isDimensionMismatch());
+        assertTrue(Files.exists(mismatchOut.resolve("comparison_report.txt")));
+        assertTrue(Files.exists(mismatchOut.resolve("comparison_summary.json")));
+    }
+
+    // =========================================================================
+    // 37. AuditLogger Truncated Hash Line Handling
+    // =========================================================================
+    @Test
+    @Order(37)
+    @DisplayName("37. AuditLogger: Detects mid-line truncated hash entries safely without exception")
+    void testAuditLogMidLineTruncation() throws IOException {
+        Path caseDir = tempDir.resolve("trunc_audit");
+        AuditLogger logger = new AuditLogger(caseDir);
+        logger.log(AuditLogger.OP_CASE_CREATED, "Init");
+        String content = Files.readString(logger.getLogFile());
+        // Truncate inside the trailing hash
+        Files.writeString(logger.getLogFile(), content.substring(0, content.length() - 12));
+        assertFalse(AuditLogger.verifyLogIntegrity(logger.getLogFile()));
+    }
+
+    // =========================================================================
+    // 38. CaseVerifier Bypasses Blocked (Missing Deliverable Hashes / Forged Manifest)
+    // =========================================================================
+    @Test
+    @Order(38)
+    @DisplayName("38. CaseVerifier: Blocks deleted deliverableHashes and forged manifest sha256Hash")
+    void testCaseVerifierAntiBypass() throws IOException {
+        BufferedImage img = DatasetManager.generatePhotographicScene(2, 128, 128);
+        Path src = tempDir.resolve("v_src.png");
+        ImageIO.write(img, "PNG", src.toFile());
+
+        Path outBase = tempDir.resolve("cases_antibypass");
+        Main.main(new String[]{"analyze", src.toString(), "--full", "--case", "BYPASS_01", "--output", outBase.toString()});
+        Path caseDir = outBase.resolve("BYPASS_01");
+        Path manifestJson = caseDir.resolve("case_manifest.json");
+        String origManifest = Files.readString(manifestJson);
+
+        // Scenario A: Strip deliverableHashes from case_manifest.json
+        String stripped = origManifest.replaceAll("(?s)\\s*\"deliverableHashes\": \\{.*?\\},", "");
+        Files.writeString(manifestJson, stripped);
+        assertFalse(new CaseVerifier().verifyCase(caseDir).overallPass,
+                "Manifest missing deliverableHashes must fail verification");
+
+        // Scenario B: Replace forensic copy AND forge manifest sha256Hash without touching audit log
+        Files.writeString(manifestJson, origManifest);
+        Path copy = caseDir.resolve("evidence").resolve("forensic_copy_v_src.png");
+        Files.writeString(copy, "FORGED_BYTES");
+        String forgedHash = HashUtil.computeSha256(copy);
+        String origHash = HashUtil.computeSha256(src);
+        Files.writeString(manifestJson, origManifest.replace(origHash, forgedHash));
+        assertFalse(new CaseVerifier().verifyCase(caseDir).overallPass,
+                "Forged manifest + forensic copy mismatching audit_log hash must fail");
+    }
+
+    // =========================================================================
+    // 39. DatasetManager Source-Grouped Zero-Leakage Splits
+    // =========================================================================
+    @Test
+    @Order(39)
+    @DisplayName("39. DatasetManager: Enforces zero sourceId overlap across train/val/test splits")
+    void testDatasetZeroLeakageSplits() throws IOException {
+        DatasetManager dm = new DatasetManager(tempDir.resolve("ds_zero_leak"));
+        java.util.List<DatasetManager.ManifestEntry> entries = dm.generateStandardDataset();
+        assertFalse(entries.isEmpty());
+
+        java.util.Map<String, String> sourceSplit = new java.util.HashMap<>();
+        for (DatasetManager.ManifestEntry e : entries) {
+            String prev = sourceSplit.putIfAbsent(e.sourceId, e.split);
+            if (prev != null) {
+                assertEquals(prev, e.split, "Source " + e.sourceId + " leaked across splits!");
+            }
+        }
+        assertTrue(Files.exists(dm.getSplitsDir().resolve("train_manifest.json")));
+        assertTrue(Files.exists(dm.getSplitsDir().resolve("val_manifest.json")));
+        assertTrue(Files.exists(dm.getSplitsDir().resolve("test_manifest.json")));
+    }
+
+    // =========================================================================
+    // 40. DatasetEvaluator Missing Manifest Image Safeguard
+    // =========================================================================
+    @Test
+    @Order(40)
+    @DisplayName("40. DatasetEvaluator: Rejects manifest whose referenced image files do not exist")
+    void testDatasetEvaluatorMissingFilesFailFast() throws IOException {
+        Path fakeManifest = tempDir.resolve("missing_manifest.json");
+        Files.writeString(fakeManifest, "[{\"imageId\":\"X1\",\"filePath\":\"does/not/exist.png\",\"groundTruthLabel\":\"CLEAN\"}]");
+        assertThrows(IOException.class, () -> new com.stegdetect.evaluation.DatasetEvaluator().evaluate(fakeManifest));
+    }
+
+    // =========================================================================
+    // 41. JSON & CSV Escaping with Quotes, Commas, and Newlines
+    // =========================================================================
+    @Test
+    @Order(41)
+    @DisplayName("41. Reporting & Batch: Produces valid escaped JSON and CSV for special characters")
+    void testJsonAndCsvEscaping() throws IOException {
+        CaseInfo c = new CaseInfo("CASE-ESC-01", "Examiner \"Quote\"\nLine2");
+        c.setSha256Hash("0".repeat(64));
+        ImageInfo i = new ImageInfo("img,\"test\".png", "/tmp/img,\"test\".png", "PNG", 1024, 32, 32);
+        ForensicFindings ff = new ForensicFindings();
+        ff.setCaseInfo(c);
+        ff.setImageInfo(i);
+        new FindingsGenerator().generateFindings(ff);
+
+        Path repDir = tempDir.resolve("esc_rep");
+        Files.createDirectories(repDir);
+        new ReportGenerator().generateReport(ff, repDir);
+        String json = Files.readString(repDir.resolve("analysis_summary.json"));
+        assertTrue(json.contains("\\\"test\\\""));
+        assertFalse(json.contains("\"img,\"test\".png\""));
+
+        // Verify batch CSV + JSON creation with comma filename & test corrupted_image.png resource
+        Path batchIn = tempDir.resolve("batch_in");
+        Path batchOut = tempDir.resolve("batch_out");
+        Files.createDirectories(batchIn);
+        BufferedImage clean = DatasetManager.generatePhotographicScene(1, 64, 64);
+        ImageIO.write(clean, "PNG", batchIn.resolve("clean,1.png").toFile());
+        Path corruptRes = Paths.get("src/test/resources/corrupted_image.png");
+        if (Files.exists(corruptRes)) {
+            Files.copy(corruptRes, batchIn.resolve("corrupted_image.png"));
+        }
+        Main.main(new String[]{"batch", "--input", batchIn.toString(), "--output", batchOut.toString()});
+        assertTrue(Files.exists(batchOut.resolve("batch_results.csv")));
+        assertTrue(Files.exists(batchOut.resolve("batch_summary.json")));
+        String csv = Files.readString(batchOut.resolve("batch_results.csv"));
+        assertTrue(csv.contains("\"clean,1.png\""), "Filename containing comma must be CSV-quoted");
+        if (Files.exists(corruptRes)) {
+            assertTrue(csv.contains("corrupted_image.png,CORRUPT"), "Corrupted file must appear as CORRUPT in CSV");
+        }
+    }
+
+    // =========================================================================
+    // 42. FindingsGenerator Detector Filter & Profile Calibration
+    // =========================================================================
+    @Test
+    @Order(42)
+    @DisplayName("42. FindingsGenerator: Honors detector filter and profile sensitivity settings")
+    void testProfileAndDetectorFilter() throws IOException {
+        BufferedImage cover = DatasetManager.generatePhotographicScene(3, 160, 160);
+        byte[] secret = new byte[4000];
+        new java.util.Random(77L).nextBytes(secret);
+        BufferedImage stego = StegoEmbedder.embedSequential(cover, secret);
+
+        ForensicFindings ffOnlyEnt = new ForensicFindings();
+        ffOnlyEnt.setImageInfo(new ImageInfo("s.png", "s.png", "PNG", 50000, 160, 160));
+        ffOnlyEnt.setEntropyResult(new EntropyAnalyzer().analyze(stego));
+        ffOnlyEnt.setLsbResult(new LsbAnalyzer().analyze(stego, null, false, false));
+        ffOnlyEnt.setSpatialFeatureResult(new SpatialFeatureAnalyzer().analyze(stego, null, false));
+        new FindingsGenerator().generateFindings(ffOnlyEnt, "balanced", java.util.Set.of("entropy"));
+        assertEquals(SuspicionLevel.NO_SIGNIFICANT_EVIDENCE, ffOnlyEnt.getOverallSuspicionLevel(),
+                "Filtering to only entropy detector should omit RS/SPA/WS stego findings");
     }
 
     private int[][] getChannel(BufferedImage img, int shift) {

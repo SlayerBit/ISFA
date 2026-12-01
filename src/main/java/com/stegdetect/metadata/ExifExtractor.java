@@ -196,9 +196,9 @@ public class ExifExtractor {
                 if (gpsInfo != null) {
                     double latitude = gpsInfo.getLatitudeAsDegreesNorth();
                     double longitude = gpsInfo.getLongitudeAsDegreesEast();
-                    result.addEntry("GPS Latitude", String.format("%.6f", latitude));
-                    result.addEntry("GPS Longitude", String.format("%.6f", longitude));
-                    result.addObservation(String.format(
+                    result.addEntry("GPS Latitude", String.format(java.util.Locale.ROOT, "%.6f", latitude));
+                    result.addEntry("GPS Longitude", String.format(java.util.Locale.ROOT, "%.6f", longitude));
+                    result.addObservation(String.format(java.util.Locale.ROOT,
                             "GPS coordinates found: %.6f, %.6f — "
                                     + "the image contains geolocation information.",
                             latitude, longitude));

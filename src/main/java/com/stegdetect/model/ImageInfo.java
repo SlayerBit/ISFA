@@ -45,9 +45,9 @@ public class ImageInfo {
     public String getFileSizeFormatted() {
         if (fileSizeBytes < 1024) return fileSizeBytes + " bytes";
         double kb = fileSizeBytes / 1024.0;
-        if (kb < 1024) return String.format("%.2f KB", kb);
+        if (kb < 1024) return String.format(java.util.Locale.ROOT, "%.2f KB", kb);
         double mb = kb / 1024.0;
-        return String.format("%.2f MB", mb);
+        return String.format(java.util.Locale.ROOT, "%.2f MB", mb);
     }
 
     public int getWidth() {

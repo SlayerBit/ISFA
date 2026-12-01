@@ -94,12 +94,16 @@ public class JpegDctExtractor {
     }
 
     public DctData extract(Path jpegPath) throws IOException {
+        long size = Files.size(jpegPath);
+        if (size <= 0 || size > com.stegdetect.evidence.EvidenceHandler.MAX_FILE_SIZE_BYTES) {
+            throw new IOException("JPEG file size out of safe bounds: " + size + " bytes");
+        }
         byte[] data = Files.readAllBytes(jpegPath);
         return extract(data);
     }
 
     public DctData extract(byte[] data) throws IOException {
-        if (data.length < 4 || (data[0] & 0xFF) != 0xFF || (data[1] & 0xFF) != 0xD8) {
+        if (data == null || data.length < 4 || (data[0] & 0xFF) != 0xFF || (data[1] & 0xFF) != 0xD8) {
             throw new IOException("Not a valid JPEG SOI header");
         }
 
@@ -130,6 +134,7 @@ public class JpegDctExtractor {
 
             if (pos + 1 >= data.length) break;
             int segLen = ((data[pos] & 0xFF) << 8) | (data[pos + 1] & 0xFF);
+            if (segLen < 2) break; // Malformed segment length: prevents backward jump / infinite loop
             int segStart = pos + 2;
             int segEnd = pos + segLen;
             if (segEnd > data.length) break;
@@ -141,7 +146,7 @@ public class JpegDctExtractor {
                     int precision = (info >> 4) & 0x0F; // 0 = 8-bit, 1 = 16-bit
                     int tableId = info & 0x0F;
                     if (tableId < 4) {
-                        for (int k = 0; k < 64 && p < segEnd; k++) {
+                        for (int k = 0; k < 64 && (precision == 0 ? p < segEnd : p + 1 < segEnd); k++) {
                             int qVal;
                             if (precision == 0) {
                                 qVal = data[p++] & 0xFF;
@@ -157,9 +162,17 @@ public class JpegDctExtractor {
                         p += (precision == 0 ? 64 : 128);
                     }
                 }
-            } else if (marker == 0xC0 || marker == 0xC1 || marker == 0xC2) { // SOF0, SOF1, SOF2
-                sofType = (marker == 0xC0) ? "SOF0 (Baseline)"
-                        : (marker == 0xC1 ? "SOF1 (Extended Sequential)" : "SOF2 (Progressive)");
+            } else if ((marker >= 0xC0 && marker <= 0xCF) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+                sofType = switch (marker) {
+                    case 0xC0 -> "SOF0 (Baseline)";
+                    case 0xC1 -> "SOF1 (Extended Sequential)";
+                    case 0xC2 -> "SOF2 (Progressive)";
+                    case 0xC3 -> "SOF3 (Lossless)";
+                    case 0xC9 -> "SOF9 (Arithmetic Sequential)";
+                    case 0xCA -> "SOF10 (Arithmetic Progressive)";
+                    case 0xCB -> "SOF11 (Arithmetic Lossless)";
+                    default -> String.format("SOF%d (Non-Baseline)", marker - 0xC0);
+                };
                 isBaseline = (marker == 0xC0 || marker == 0xC1);
                 if (segStart + 6 <= segEnd) {
                     height = ((data[segStart + 1] & 0xFF) << 8) | (data[segStart + 2] & 0xFF);
@@ -171,10 +184,16 @@ public class JpegDctExtractor {
                         int cid = data[p++] & 0xFF;
                         int samp = data[p++] & 0xFF;
                         int qt = data[p++] & 0xFF;
-                        components.add(new ComponentInfo(cid, (samp >> 4) & 0x0F, samp & 0x0F, qt));
+                        int hSamp = (samp >> 4) & 0x0F;
+                        int vSamp = samp & 0x0F;
+                        if (hSamp < 1 || hSamp > 4 || vSamp < 1 || vSamp > 4 || qt >= 4) {
+                            return new DctData(false, sofType, width, height, components, quantTables, rawLumQ, new int[0][0], List.of());
+                        }
+                        components.add(new ComponentInfo(cid, hSamp, vSamp, qt));
                     }
                 }
-                if (!isBaseline) {
+                if (!isBaseline || width <= 0 || height <= 0
+                        || (long) width * height > com.stegdetect.evidence.EvidenceHandler.MAX_IMAGE_PIXELS) {
                     return new DctData(false, sofType, width, height, components, quantTables, rawLumQ, new int[0][0], List.of());
                 }
             } else if (marker == 0xC4) { // DHT
@@ -189,8 +208,11 @@ public class JpegDctExtractor {
                         bits[i] = data[p++] & 0xFF;
                         totalSyms += bits[i];
                     }
+                    if (totalSyms > 256 || p + totalSyms > segEnd) {
+                        break;
+                    }
                     int[] vals = new int[totalSyms];
-                    for (int i = 0; i < totalSyms && p < segEnd; i++) {
+                    for (int i = 0; i < totalSyms; i++) {
                         vals[i] = data[p++] & 0xFF;
                     }
                     if (tableId < 4) {
@@ -204,16 +226,22 @@ public class JpegDctExtractor {
                     restartInterval = ((data[segStart] & 0xFF) << 8) | (data[segStart + 1] & 0xFF);
                 }
             } else if (marker == 0xDA) { // SOS
+                if (segStart >= segEnd) break;
                 int numScanComp = data[segStart] & 0xFF;
                 int p = segStart + 1;
                 List<ComponentInfo> scanComps = new ArrayList<>();
                 for (int c = 0; c < numScanComp && p + 1 < segEnd; c++) {
                     int cid = data[p++] & 0xFF;
                     int tbl = data[p++] & 0xFF;
+                    int dcId = (tbl >> 4) & 0x0F;
+                    int acId = tbl & 0x0F;
+                    if (dcId >= 4 || acId >= 4) {
+                        return new DctData(false, sofType, width, height, components, quantTables, rawLumQ, new int[0][0], List.of());
+                    }
                     for (ComponentInfo ci : components) {
                         if (ci.id == cid) {
-                            ci.dcTableId = (tbl >> 4) & 0x0F;
-                            ci.acTableId = tbl & 0x0F;
+                            ci.dcTableId = dcId;
+                            ci.acTableId = acId;
                             scanComps.add(ci);
                             break;
                         }

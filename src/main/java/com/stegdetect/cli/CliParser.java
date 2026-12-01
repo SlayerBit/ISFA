@@ -76,6 +76,10 @@ public class CliParser {
         switch (command) {
             case "list-detectors":
             case "doctor":
+                if (args.length > 1) {
+                    errorMessage = "Unexpected arguments for command '" + command + "': " + args[1];
+                    return false;
+                }
                 return true;
 
             case "evaluate":
@@ -148,6 +152,13 @@ public class CliParser {
                         outputDirectory = Paths.get(args[++i]);
                     } else if ("--full".equals(args[i])) {
                         fullAnalysis = true;
+                    } else if ("--profile".equals(args[i]) && i + 1 < args.length) {
+                        String p = args[++i].toLowerCase(Locale.ROOT);
+                        if (!isValidProfile(p)) {
+                            errorMessage = "Invalid profile '" + p + "'. Expected: balanced, strict, or sensitive";
+                            return false;
+                        }
+                        profile = p;
                     } else {
                         errorMessage = "Unknown batch option: " + args[i];
                         return false;
@@ -195,8 +206,14 @@ public class CliParser {
                             else { errorMessage = "--detectors requires a value"; return false; }
                             break;
                         case "--profile":
-                            if (i + 1 < args.length) profile = args[++i].toLowerCase(Locale.ROOT);
-                            else { errorMessage = "--profile requires a value"; return false; }
+                            if (i + 1 < args.length) {
+                                String p = args[++i].toLowerCase(Locale.ROOT);
+                                if (!isValidProfile(p)) {
+                                    errorMessage = "Invalid profile '" + p + "'. Expected: balanced, strict, or sensitive";
+                                    return false;
+                                }
+                                profile = p;
+                            } else { errorMessage = "--profile requires a value"; return false; }
                             break;
                         case "--case":
                             if (i + 1 < args.length) caseId = args[++i];
@@ -280,4 +297,9 @@ public class CliParser {
     public boolean isShowHelp() { return showHelp; }
     public boolean isShowVersion() { return showVersion; }
     public String getErrorMessage() { return errorMessage; }
+
+    private static boolean isValidProfile(String p) {
+        return "balanced".equals(p) || "strict".equals(p) || "sensitive".equals(p)
+                || "high-precision".equals(p) || "low-rate".equals(p);
+    }
 }

@@ -194,7 +194,7 @@ public class DatasetManager {
                 isRand = true;
             }
 
-            String stegoName = String.format("%s_%s_%.3fbpp.png", baseName, suffix, targetBpp);
+            String stegoName = String.format(Locale.ROOT, "%s_%s_%.3fbpp.png", baseName, suffix, targetBpp);
             Path stegoPath = stegoSpatialDir.resolve(stegoName);
             ImageIO.write(stegoImg, "PNG", stegoPath.toFile());
             boolean verified = !extractable || StegoEmbedder.verifyExtraction(stegoImg, payload, isRand, seed);
@@ -423,30 +423,38 @@ public class DatasetManager {
                 .append("payload_bits,payload_bpp,random_seed,original_sha256,current_sha256,extraction_verified,split,attribution\n");
 
         for (ManifestEntry e : entries) {
-            sb.append(e.imageId).append(",")
-                    .append(e.sourceId).append(",")
-                    .append(e.filePath).append(",")
-                    .append(e.coverPath).append(",")
+            sb.append(escapeCsv(e.imageId)).append(",")
+                    .append(escapeCsv(e.sourceId)).append(",")
+                    .append(escapeCsv(e.filePath)).append(",")
+                    .append(escapeCsv(e.coverPath)).append(",")
                     .append(e.width).append(",")
                     .append(e.height).append(",")
                     .append(e.colorChannels).append(",")
-                    .append(e.originalFormat).append(",")
-                    .append(e.format).append(",")
-                    .append("\"").append(e.datasetSource).append("\",")
-                    .append(e.coverCategory).append(",")
-                    .append(e.groundTruthLabel).append(",")
-                    .append(e.embeddingAlgorithm).append(",")
+                    .append(escapeCsv(e.originalFormat)).append(",")
+                    .append(escapeCsv(e.format)).append(",")
+                    .append(escapeCsv(e.datasetSource)).append(",")
+                    .append(escapeCsv(e.coverCategory)).append(",")
+                    .append(escapeCsv(e.groundTruthLabel)).append(",")
+                    .append(escapeCsv(e.embeddingAlgorithm)).append(",")
                     .append(e.payloadBytes).append(",")
                     .append(e.payloadBits).append(",")
                     .append(String.format(Locale.ROOT, "%.6f", e.payloadBpp)).append(",")
                     .append(e.randomSeed).append(",")
-                    .append(e.originalSha256).append(",")
-                    .append(e.currentSha256).append(",")
+                    .append(escapeCsv(e.originalSha256)).append(",")
+                    .append(escapeCsv(e.currentSha256)).append(",")
                     .append(e.extractionVerified).append(",")
-                    .append(e.split).append(",")
-                    .append("\"").append(e.attribution).append("\"\n");
+                    .append(escapeCsv(e.split)).append(",")
+                    .append(escapeCsv(e.attribution)).append("\n");
         }
         Files.writeString(csvPath, sb.toString());
+    }
+
+    private static String escapeCsv(String field) {
+        if (field == null) return "";
+        if (field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r")) {
+            return "\"" + field.replace("\"", "\"\"") + "\"";
+        }
+        return field;
     }
 
     private void writeManifestJson(List<ManifestEntry> entries, Path jsonPath) throws IOException {
@@ -485,7 +493,24 @@ public class DatasetManager {
 
     private String escapeJson(String s) {
         if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+        StringBuilder out = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\' -> out.append("\\\\");
+                case '"' -> out.append("\\\"");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                case '\b' -> out.append("\\b");
+                case '\f' -> out.append("\\f");
+                default -> {
+                    if (c < 0x20) out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    else out.append(c);
+                }
+            }
+        }
+        return out.toString();
     }
 
     public static BufferedImage generatePhotographicScene(int sceneId, int width, int height) {
@@ -516,11 +541,11 @@ public class DatasetManager {
         }
 
         g.setColor(new Color(255, 250, 220, 220));
-        int sunX = 40 + (sceneId * 37) % (width - 80);
-        int sunY = 30 + (sceneId * 23) % (height / 3);
+        int sunX = Math.min(40, width / 4) + (sceneId * 37) % Math.max(1, width - 80);
+        int sunY = Math.min(30, height / 4) + (sceneId * 23) % Math.max(1, height / 3);
         g.fillOval(sunX, sunY, 35, 35);
 
-        int horizonY = height / 2 + (sceneId * 7) % (height / 6);
+        int horizonY = height / 2 + (sceneId * 7) % Math.max(1, height / 6);
         for (int m = 0; m < 3; m++) {
             Polygon hill = new Polygon();
             hill.addPoint(0, height);

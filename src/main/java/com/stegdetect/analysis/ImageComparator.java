@@ -1,15 +1,19 @@
 package com.stegdetect.analysis;
 
+import com.stegdetect.evidence.EvidenceHandler;
 import com.stegdetect.model.ComparisonResult;
 import com.stegdetect.model.ComparisonResult.SuspiciousRegion;
 import com.stegdetect.util.HashUtil;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.Locale;
 
 /**
@@ -25,6 +29,9 @@ public class ImageComparator {
         ComparisonResult res = new ComparisonResult();
         res.setOriginalPath(originalPath.toAbsolutePath().toString());
         res.setSuspectPath(suspectPath.toAbsolutePath().toString());
+
+        validateSafeImage(originalPath);
+        validateSafeImage(suspectPath);
 
         String origHash = HashUtil.computeSha256(originalPath);
         String suspHash = HashUtil.computeSha256(suspectPath);
@@ -47,6 +54,10 @@ public class ImageComparator {
 
         if (w != susp.getWidth() || h != susp.getHeight()) {
             res.setDimensionMismatch(true);
+            if (outputDir != null) {
+                Files.createDirectories(outputDir);
+                writeComparisonReport(res, outputDir);
+            }
             return res;
         }
 
@@ -213,10 +224,14 @@ public class ImageComparator {
 
         StringBuilder json = new StringBuilder();
         json.append("{\n");
-        json.append("  \"originalSha256\": \"").append(res.getOriginalSha256()).append("\",\n");
-        json.append("  \"suspectSha256\": \"").append(res.getSuspectSha256()).append("\",\n");
+        json.append("  \"originalSha256\": \"").append(escapeJson(res.getOriginalSha256())).append("\",\n");
+        json.append("  \"suspectSha256\": \"").append(escapeJson(res.getSuspectSha256())).append("\",\n");
         json.append("  \"identicalBytes\": ").append(res.isIdenticalBytes()).append(",\n");
         json.append("  \"dimensionMismatch\": ").append(res.isDimensionMismatch()).append(",\n");
+        json.append("  \"originalWidth\": ").append(res.getWidth()).append(",\n");
+        json.append("  \"originalHeight\": ").append(res.getHeight()).append(",\n");
+        json.append("  \"suspectWidth\": ").append(res.getSuspectWidth()).append(",\n");
+        json.append("  \"suspectHeight\": ").append(res.getSuspectHeight()).append(",\n");
         json.append("  \"changedPixels\": ").append(res.getChangedPixels()).append(",\n");
         json.append(String.format(Locale.ROOT, "  \"changedPixelPercent\": %.6f,\n", res.getChangedPixelPercent()));
         json.append(String.format(Locale.ROOT, "  \"changedLsbPercent\": %.6f,\n", res.getChangedLsbPercent()));
@@ -224,8 +239,60 @@ public class ImageComparator {
         json.append("  \"largerThanOneChanges\": ").append(res.getLargerThanOneChanges()).append(",\n");
         json.append("  \"maxAbsDelta\": ").append(res.getMaxAbsDelta()).append(",\n");
         json.append(String.format(Locale.ROOT, "  \"mae\": %.6f,\n", res.getMae()));
+        json.append("  \"psnrDb\": ").append(Double.isInfinite(res.getPsnrDb()) || Double.isNaN(res.getPsnrDb())
+                ? "null" : String.format(Locale.ROOT, "%.4f", res.getPsnrDb())).append(",\n");
         json.append("  \"suspiciousRegionCount\": ").append(res.getSuspiciousRegions().size()).append("\n");
         json.append("}\n");
         Files.writeString(outputDir.resolve("comparison_summary.json"), json.toString());
+    }
+
+    private static void validateSafeImage(Path path) throws IOException {
+        if (!Files.isRegularFile(path)) {
+            throw new IOException("Image path does not exist or is not a regular file: " + path);
+        }
+        long size = Files.size(path);
+        if (size <= 0 || size > EvidenceHandler.MAX_FILE_SIZE_BYTES) {
+            throw new IOException("Image file size out of safe bounds (" + size + " bytes): " + path);
+        }
+        try (ImageInputStream iis = ImageIO.createImageInputStream(path.toFile())) {
+            if (iis == null) throw new IOException("Unreadable image stream: " + path);
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
+            if (!readers.hasNext()) throw new IOException("Unsupported or unrecognized image format: " + path);
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(iis, true, true);
+                int w = reader.getWidth(0);
+                int h = reader.getHeight(0);
+                long pixels = (long) w * h;
+                if (w <= 0 || h <= 0 || w > EvidenceHandler.MAX_DIMENSION || h > EvidenceHandler.MAX_DIMENSION
+                        || pixels > EvidenceHandler.MAX_IMAGE_PIXELS) {
+                    throw new IOException("Image dimensions out of safe bounds: " + w + "x" + h);
+                }
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        StringBuilder out = new StringBuilder(s.length() + 8);
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\' -> out.append("\\\\");
+                case '"' -> out.append("\\\"");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                case '\b' -> out.append("\\b");
+                case '\f' -> out.append("\\f");
+                default -> {
+                    if (c < 0x20) out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    else out.append(c);
+                }
+            }
+        }
+        return out.toString();
     }
 }

@@ -64,7 +64,7 @@ ISFA/
 └── src/
     ├── main/java/com/stegdetect/    # 40 Java source files across 9 packages
     └── test/
-        ├── java/com/stegdetect/StegDetectTest.java  # 32 JUnit 5 unit & integration tests
+        ├── java/com/stegdetect/StegDetectTest.java  # 42 JUnit 5 unit & integration tests
         └── resources/corrupted_image.png
 ```
 
@@ -73,13 +73,13 @@ ISFA/
 | Package | Classes | Primary Responsibility |
 | :--- | :--- | :--- |
 | `com.stegdetect` | `Main` | CLI dispatcher (`analyze`, `compare`, `batch`, `evaluate`, `benchmark`, `generate-dataset`, `list-detectors`, `verify-case`, `doctor`) and multi-stage investigation orchestration. |
-| `com.stegdetect.cli` | `CliParser` | Parses subcommands and flags (`--full`, `--detailed`, `--case`, `--examiner`, `--output`, `--profile`, `--detectors`, `--dataset`, `--payload-sweep`, `--raw`, `--input`, `--help`, `--version`). |
-| `com.stegdetect.analysis` | `EntropyAnalyzer`, `PairsOfValuesAnalysis`, `RsAnalysis`, `SamplePairAnalysis`, `WindowedLsbAnalysis`, `LsbAnalyzer`, `SpatialFeatureAnalyzer`, `SpamClassifier`, `ImageComparator`, `FindingsGenerator` | All spatial-domain steganographic detectors (intensity/LSB entropy, PoV global & progressive, dual-mask H+V RS, Dumitrescu SPA, 1D/2D windowed LSB scans, Weighted Stego WS, calibrated HCF-COM, SPAM 686-D Markov transitions, balanced prototype classifier, pixel/bit-plane comparator, texture-calibrated multi-indicator rule engine). |
-| `com.stegdetect.jpeg` | `JpegDctExtractor`, `JpegStegAnalyzer`, `JpegStegEmbedder` | Pure-Java baseline `SOF0` JPEG Huffman bitstream & quantized 8×8 DCT coefficient decoder, 4×4 cropped calibration re-compressor, JSteg PoV & F5 shrinkage/double-JPEG detectors, and controlled JPEG DCT stego embedder. |
-| `com.stegdetect.evidence` | `EvidenceHandler`, `CaseVerifier` | Pre-decode bounded header validation (`ImageReader`), read-only SHA-256 hashing, verified byte-for-byte forensic copy preservation, manifest generation, and tamper/hash-chain verification (`verify-case`). |
+| `com.stegdetect.cli` | `CliParser` | Parses and validates subcommands and flags (`--full`, `--detailed`, `--case`, `--examiner`, `--output`, `--profile`, `--detectors`, `--dataset`, `--payload-sweep`, `--raw`, `--input`, `--help`, `--version`). |
+| `com.stegdetect.analysis` | `EntropyAnalyzer`, `PairsOfValuesAnalysis`, `RsAnalysis`, `SamplePairAnalysis`, `WindowedLsbAnalysis`, `LsbAnalyzer`, `SpatialFeatureAnalyzer`, `SpamClassifier`, `ImageComparator`, `FindingsGenerator` | All spatial-domain steganographic detectors (intensity/LSB entropy, PoV global & progressive, dual-mask H+V RS, Dumitrescu SPA, 1D/2D windowed LSB scans, Weighted Stego WS, calibrated HCF-COM, SPAM 686-D Markov transitions, L2-regularized logistic regression classifier for benchmark evaluation, pixel/bit-plane comparator, texture-calibrated multi-indicator rule engine). |
+| `com.stegdetect.jpeg` | `JpegDctExtractor`, `JpegStegAnalyzer`, `JpegStegEmbedder` | Pure-Java baseline `SOF0` JPEG Huffman bitstream & quantized 8×8 DCT coefficient decoder, 4×4 cropped calibration re-compressor, JSteg PoV & F5-shrinkage/double-JPEG detectors, and controlled JPEG DCT stego/shrinkage simulator. |
+| `com.stegdetect.evidence` | `EvidenceHandler`, `CaseVerifier` | Pre-decode bounded header validation (`ImageReader`), read-only SHA-256 hashing, verified byte-for-byte forensic copy preservation, manifest generation, and tamper-evidence verification (`verify-case`). |
 | `com.stegdetect.metadata` | `ExifExtractor` | Apache Commons Imaging EXIF/TIFF/GPS/Software metadata parser. |
-| `com.stegdetect.model` | `CaseInfo`, `ImageInfo`, `MetadataResult`, `EntropyResult`, `LsbResult`, `SpatialFeatureResult`, `JpegResult`, `ComparisonResult`, `ForensicFindings` | Immutable/structured forensic state containers for audit items, per-channel metrics, feature vectors, and classified findings. |
-| `com.stegdetect.reporting` | `ReportGenerator`, `HtmlReportGenerator`, `HistogramGenerator`, `HeatmapGenerator`, `ChartGenerator` | Generates UTF-8 text reports, self-contained HTML dashboards, structured JSON summaries (`Locale.ROOT`), RGB histograms, spatial anomaly heatmaps, pixel prediction residual maps, and benchmark ROC/payload curves. |
+| `com.stegdetect.model` | `CaseInfo`, `ImageInfo`, `MetadataResult`, `EntropyResult`, `LsbResult`, `SpatialFeatureResult`, `JpegResult`, `ComparisonResult`, `ForensicFindings` | Structured forensic state containers for audit items, per-channel metrics, feature vectors, and classified findings. |
+| `com.stegdetect.reporting` | `ReportGenerator`, `HtmlReportGenerator`, `HistogramGenerator`, `HeatmapGenerator`, `ChartGenerator` | Generates UTF-8 text reports, offline-compatible HTML dashboards (referencing sibling PNG artifacts via relative links), structured JSON summaries (`Locale.ROOT`), RGB histograms, spatial anomaly heatmaps, pixel prediction residual maps, and benchmark sweep charts. |
 | `com.stegdetect.data` | `DatasetManager`, `StegoEmbedder` | Manages real-world photographic corpora, matched cover/stego generation (sparse Fisher–Yates `O(k)` memory, sequential, `±1` matching, ROI, JPEG DCT), SHA-256 verification, extraction checks, and source-grouped `train/val/test` splits. |
 | `com.stegdetect.evaluation` | `DatasetEvaluator`, `BenchmarkRunner`, `MetricsCalculator` | Computes full confusion-matrix metrics, ROC-AUC/PR-AUC (trapezoidal integration), stratified subset breakdowns with negative controls, and tiny-payload sweeps (`0.001–0.10` bpp). |
 | `com.stegdetect.util` | `HashUtil`, `MathUtil`, `AuditLogger` | Streaming SHA-256 hashing, regularized incomplete gamma chi-square CDF (`gammp`/`gammq`), Shannon entropy helpers, and tamper-evident SHA-256 hash-chained `audit_log.txt`. |
@@ -150,7 +150,7 @@ All statistical formulas use `Locale.ROOT` formatting and verified closed-form o
 ### 6. Calibrated HCF-COM & SPAM 686-D Markov Features (`SpatialFeatureAnalyzer`, `SpamClassifier`)
 - **Calibrated HCF-COM (Ker, 2005):** Computes DFT magnitude spectrum center-of-mass of the intensity histogram on the original image $H(I)$ vs. a 2×2 box-downsampled reference $H(I_{\downarrow 2})$. LSB matching ($\pm 1$) acts as low-pass filtering of the histogram PMF, reducing `HCF_COM(I) / HCF_COM(I↓2)`.
 - **SPAM 686-D Second-Order Markov Features (Pevný, Bas & Fridrich, 2010):** Computes clipped `T=3` (`[-3..+3]`, 7×7×7 = 343 bins) second-order adjacent pixel difference transition matrices along horizontal/vertical (343-D) and major/minor diagonal axes (343-D), plus LSB lag-1 autocorrelation and cross-channel residual correlation.
-- **`SpamClassifier` (14-D Standardized Nearest-Centroid Model):** Extracts a compact 14-D summary signature (`WS_avg, WS_max, RS_max, SPA_max, PoV_max, bitFlip_avg, smoothFraction, HCF_ratio, LSB_AC1, SPAM_P0, SPAM_tailRatio, residualEnergy, crossChannelResCorr, bit1Bit0FlipRatio`) standardized with mean/std learned **exclusively** on source-grouped training covers vs. stego covers (`train` split only—zero test leakage). Used during `benchmark --payload-sweep` to quantify ML feature sensitivity down to 0.05–0.10 bpp.
+- **`SpamClassifier` (14-D Class-Balanced L2-Regularized Logistic Regression):** Used **exclusively** inside `BenchmarkRunner` (`benchmark --payload-sweep`), NOT during standard `analyze` or `batch` classification. Extracts a compact 14-D feature vector (`wsAvg`, `wsMax`, `rsAvg`, `spaAvg`, `flipAvg`, `lsbAutocorrLag1`, `bitPlane0To1FlipRatio`, `hcfComRatio`, `spamZeroPeak`, `cardCenter`, `diagCenter`, `parityAsym`, `smoothPixelFraction`, `meanResidualEnergy`) standardized with mean/std learned strictly on source-grouped training covers vs. `{0.05, 0.10}` bpp randomized replacement and `±1` matching (`epochs = 400`, `lambda = 0.05`). Evaluates out-of-distribution sensitivity on `0.001–0.10` bpp unseen test photos.
 
 ### 7. Multi-Scale 1D Origin & 2D Spatial Block LSB Scanner (`WindowedLsbAnalysis`)
 - Scans:
@@ -189,6 +189,9 @@ To eliminate dependency on toy procedural images, StegDetect centers evaluation 
 | **ALASKA#2** | UTT / Kaggle ALASKA2 Challenge | 80,000 base | TIFF / JPEG (QF 75, 90, 95, 100) | Multi-camera RAW conversions | Adaptive spatial & JPEG QF steganalysis | CC BY-NC-ND |
 | **Dresden Image DB** | TU Dresden (`forensics.inf.tu-dresden.de`) | 14,000+ | RAW / high-res JPEG | 73 consumer/DSLR devices | Camera-model / JPEG DCT forensics | Academic research (`data/raw/dresden/`) |
 | **RAISE** | Univ. of Trento (`loki.disi.unitn.it/RAISE/`) | 8,156 | Full-res Nikon RAW `.NEF` / TIFF | Uncompressed DSLR RAW captures | True uncompressed spatial & EXIF baseline | Academic non-commercial forensics (`data/raw/raise/`) |
+
+- **Direct Code Integration Status:** Out of the table above, **only the Kodak Lossless PNG suite** (`24` PNGs via `scripts/fetch_datasets.sh`) is directly ingested by `DatasetManager.discoverRealPhotos()` out of the box, because `discoverRealPhotos()` scans `.png`, `.bmp`, `.tif`, and `.tiff` files under `{kodak, bossbase, bows2, raise, dresden}`. `BOSSBase`/`BOWS2` (`.pgm`), `RAISE` (`.NEF`), and `Dresden`/external `.jpg` files require conversion to PNG/TIFF first (standard Java ImageIO lacks native `.pgm`/`.NEF` readers, and JPEG images belong to transform-domain evaluation rather than raw spatial LSB generation).
+- **Fresh-Clone Reproducibility Note:** Git tracks `data/manifests/*`, `data/splits/*`, and `data/raw/external/*.jpg`, while `.gitignore` excludes `data/raw/kodak/`, `data/covers/`, and `data/stego/`. On a fresh Git clone, you must run `bash scripts/fetch_datasets.sh` followed by `java -jar target/stegdetect-1.0.0.jar generate-dataset --output data` before running `evaluate`.
 
 ### Experimental Controls & Zero-Leakage Guarantee
 1. **Immutable Source Corpus:** Files under `data/raw/` are never modified or overwritten; `.gitignore` prevents accidentally pushing bulky corpora to Git.
@@ -229,9 +232,14 @@ High Payload >0.60bpp          |    3   26    4    1 |   85.3%   75.0%   86.7%  
 ```
 
 ### 2. Real-Photo Tiny-Payload Sweep (`benchmark --payload-sweep`, 14 Train / 10 Unseen Test Kodak Sources)
-Evaluated strictly against 10 unseen Kodak test photographs (`Spec = 80.0%`, `FPR = 20.0%`, `FP = 2/10`):
+Evaluated strictly against 10 unseen Kodak test photographs:
+- **Rule-Based Unseen Clean Controls (`N = 10`):** `Specificity = 80.0%` (`FPR = 20.0%`, `FP = 2/10`)
+- **`SPAM+ML` Unseen Clean Controls (`N = 10`, threshold 0.50):** `Specificity = 40.0%` (`FPR = 60.0%`, `FP = 6/10`) — caused by positive bias shift when fitting 14-D logistic regression on only 14 training photos (`0.05/0.10` bpp) without cross-validated threshold calibration. Always read `SPAM+ML` recall alongside its clean FPR and `ROC-AUC`.
 
 ```text
+Corpus: 14 train sources, 10 unseen test sources (Matched clean controls at every bpp)
+Unseen Clean Controls (N=10): Rule Spec=80.0% (FPR=20.0%, FP=2/10) | SPAM+ML Spec=40.0% (FPR=60.0%, FP=6/10)
+
 BPP      | Seq LSB (Rec / AUC)  | Rand LSB (Rec / AUC) | Match +/-1 (Rec/AUC) | SPAM+ML (Rec/AUC)
 --------------------------------------------------------------------------------------------------
 0.001    |  50.0% / AUC=0.550   |  20.0% / AUC=0.540   |  40.0% / AUC=0.540   |  60.0% / AUC=0.540
@@ -246,6 +254,8 @@ Localized ROI (96x96 patch): Recall=40.0% Spec=80.0% ROC-AUC=0.610
 JPEG JSteg (0.50 bpnac):     Recall=100.0% Spec=100.0% ROC-AUC=1.000
 JPEG F5-Sim (0.40 bpnac):    Recall=100.0% Spec=100.0% ROC-AUC=1.000
 ```
+
+*(Note: When run on synthetic procedural scenes via `--raw <emptyDir>`, clean control specificity reaches `100%` due to smooth gradients, while JPEG calibration specificity drops to `0%` because synthetic flat/gradient raster images produce highly atypical DCT zero distributions compared to real camera photographs.)*
 
 ### 3. Honest Findings & Physical Detection Boundaries
 - **JPEG DCT Domain (`100%` Acc, `AUC = 1.000`):** Single-compressed Q85 clean covers separate cleanly from both JSteg and F5 shrinkage simulations.
@@ -265,9 +275,10 @@ Every `analyze` execution constructs an isolated evidence workspace:
 ├── evidence/
 │   └── forensic_copy_<filename>     # Read-only copy, post-copy SHA-256 verified
 ├── audit_log.txt                    # Append-only SHA-256 hash-chained ledger (PREV|OP|DETAILS -> SHA256)
-├── case_manifest.json               # Case ID, examiner, EvidenceItem SHA-256, deliverable SHA-256 map
+├── case_manifest.json               # Case ID, examiner, SHA-256 hash, deliverable SHA-256 map
+├── case_manifest.txt                # Human-readable chain-of-custody manifest
 ├── forensic_report.txt              # Structured plain-text forensic report
-├── forensic_report.html             # Self-contained visual forensic dashboard
+├── forensic_report.html             # Offline-compatible HTML report referencing sibling PNGs via relative links
 ├── analysis_summary.json            # Machine-readable JSON with all detector numbers
 ├── lsb_plane.png                    # Amplified (bit*255) R/G/B LSB visualization
 ├── histogram.png                    # RGB + Luminance intensity distribution chart
@@ -275,10 +286,11 @@ Every `analyze` execution constructs an isolated evidence workspace:
 └── residual_map.png                 # Local pixel-prediction residual map (spatial --full)
 ```
 
-### Hardening Guarantees
-1. **Bounded Pre-Decode Checks (`EvidenceHandler`):** Reads header dimensions via `ImageReader` *before* allocating `BufferedImage` raster buffers (`MAX_FILE_SIZE_BYTES = 512 MB`, `MAX_DIMENSION = 32,768`, `MAX_IMAGE_PIXELS = 100,000,000`), thwarting decompression bombs and OOM crashes.
+### Hardening Guarantees & Security Scope
+1. **Bounded Pre-Decode Checks (`EvidenceHandler`, `ImageComparator`, `JpegDctExtractor`):** Reads header dimensions via `ImageReader` *before* allocating `BufferedImage` raster buffers (`MAX_FILE_SIZE_BYTES = 512 MB`, `MAX_DIMENSION = 32,768`, `MAX_IMAGE_PIXELS = 100,000,000`), thwarting decompression bombs and OOM crashes.
 2. **UUID Evidence IDs:** Each evidence item receives a unique `EVD-<time>-<UUID6>` identifier.
-3. **Cryptographic Audit Chaining (`AuditLogger` + `CaseVerifier`):** Each entry hashes `prevHash | timestamp | operation | details`. Running `verify-case <caseDir>` re-computes the entire chain from genesis plus SHA-256 hashes of the forensic copy and every report deliverable (`PASS` / `FAIL`, exit code `3` on tampering).
+3. **Local Tamper-Evidence Verification (`AuditLogger` + `CaseVerifier`):** `AuditLogger` hashes `prevHash | payload` (with bounds-checked 64-hex verification against mid-line truncation). `verify-case <caseDir>` verifies the audit chain, evidence copy SHA-256, cross-checks `case_manifest.json`'s `sha256Hash` against the `HASH_CALCULATED` audit entry, requires valid `deliverableHashes`, and checks report hashes (`PASS`/`FAIL`, exit code `3`).
+4. **Honest Forensic Distinction:** A local un-keyed SHA-256 hash chain detects casual edits, accidental corruption, and partial tampering, **NOT** cryptographic non-repudiation against an adversary with write access who could regenerate all logs and manifests (which requires external PKI signatures, HSMs, or WORM/append-only remote anchoring).
 
 ---
 
@@ -294,7 +306,7 @@ Every `analyze` execution constructs an isolated evidence workspace:
 ```bash
 cd /Users/slayer/ISFA
 
-# 1. Verify compilation, run all 32 JUnit 5 tests, and build shaded executable JAR
+# 1. Verify compilation, run all 42 JUnit 5 tests, and build shaded executable JAR
 mvn clean package
 # Output: target/stegdetect-1.0.0.jar (with Apache Commons Imaging bundled)
 
@@ -318,7 +330,7 @@ Invoke via: `java -jar target/stegdetect-1.0.0.jar <command> [options]`
 | :--- | :--- | :--- |
 | `analyze` | `<image> [--full] [--detailed] [--case <ID>] [--examiner <NAME>] [--output <DIR>] [--profile balanced\|strict\|sensitive] [--detectors <list>]` | Acquire forensic copy, hash, extract EXIF, run spatial or JPEG DCT detectors, generate TXT/HTML/JSON + PNG artifacts. |
 | `compare` | `<original> <suspect> [--output <DIR>] [--case <ID>]` | Known-cover differential forensics (`diff_map.png`, `lsb_diff_map.png`, `comparison_report.txt`, `comparison_summary.json`). |
-| `batch` | `--input <DIR> [--output <DIR>] [--full]` | Recursively triage all PNG/BMP/TIFF/JPEG images in a directory, tolerate corrupted files gracefully, export `batch_results.csv`. |
+| `batch` | `--input <DIR> [--output <DIR>] [--full] [--profile balanced\|strict\|sensitive]` | Recursively triage all PNG/BMP/TIFF/JPEG images in a directory, record corrupted files cleanly, export `batch_results.csv` and `batch_summary.json`. |
 | `evaluate` | `[--dataset <manifest.json>]` | Run benchmark evaluation with clean controls across all dataset categories (`Acc`, `Prec`, `Rec`, `Spec`, `F1`, `FPR`, `ROC-AUC`, `PR-AUC`). |
 | `benchmark` | `[--payload-sweep] [--raw <DIR>] [--output <DIR>]` | Execute tiny-payload sweep (`0.001–0.10` bpp + ROI + JPEG JSteg/F5) on source-split real photographs; renders `payload_sweep_chart.png`. |
 | `generate-dataset` | `[--output <DIR>]` | Discover real photos in `data/raw/`, build matched cover/stego dataset (`data/manifests/dataset_manifest.{json,csv}`) and `splits/`. |
@@ -440,7 +452,7 @@ java -jar target/stegdetect-1.0.0.jar verify-case /tmp/isfa_demo/DEMO_SEQ
 
 Run these quick checks before stepping in front of an evaluation panel:
 
-- [ ] `mvn clean package` completes with `Tests run: 32, Failures: 0, Errors: 0, Skipped: 0` and builds `target/stegdetect-1.0.0.jar`.
+- [ ] `mvn clean package` completes with `Tests run: 42, Failures: 0, Errors: 0, Skipped: 0` and builds `target/stegdetect-1.0.0.jar`.
 - [ ] `java -jar target/stegdetect-1.0.0.jar doctor` prints Java runtime, ImageIO codecs (`PNG`, `JPG`, `TIFF`, `BMP`), and `24 PNG images in data/raw/kodak`.
 - [ ] `ls examples/` shows all 8 curated fixtures (`demo_clean.png`, `demo_stego_seq.png`, `demo_stego_tiny.png`, `demo_stego_roi.png`, `demo_clean.jpg`, `demo_stego_jsteg.jpg`, `demo_stego_f5.jpg`, `corrupted.png`).
 - [ ] No stray temporary output folders (`results/`, `demo-results/`, `/tmp/isfa_*`) linger from practice runs.
