@@ -1,7 +1,7 @@
 # ISFA / StegDetect v2.0.0 — Complete Project & Demonstration Guide
 
 > **Digital Forensics & Image Steganalysis CLI Suite (Spatial & JPEG Transform Domain)**  
-> **Repository Root:** `/Users/slayer/ISFA` | **Build Artifact:** `target/stegdetect-1.0.0.jar` (Maven shaded JAR, Java 21+)
+> **Repository Root:** `~/ISFA` | **Build Artifact:** `target/stegdetect-1.0.0.jar` (Maven shaded JAR, Java 21+)
 
 ---
 
@@ -304,7 +304,7 @@ Every `analyze` execution constructs an isolated evidence workspace:
 ### Step-by-Step Setup
 
 ```bash
-cd /Users/slayer/ISFA
+cd ~/ISFA
 
 # 1. Verify compilation, run all 42 JUnit 5 tests, and build shaded executable JAR
 mvn clean package

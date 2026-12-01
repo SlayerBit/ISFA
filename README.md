@@ -4,9 +4,6 @@
 
 > **Documentation Suite:**
 > - **[PROJECT_DEMONSTRATION_GUIDE.md](PROJECT_DEMONSTRATION_GUIDE.md)** — Architecture, math derivations, dataset methodology, and full CLI manual
-> - **[AUDIT_REPORT.md](AUDIT_REPORT.md)** — Complete evidence-based source/test audit, defects fixed, and validation logs
-> - **[PANEL_PREPARATION.md](PANEL_PREPARATION.md)** — Academic evaluation defense guide (concepts, code walkthrough, 45 Q&As)
-> - **[PANEL_DEMO_RUNBOOK.md](PANEL_DEMO_RUNBOOK.md)** — Minimal live panel demonstration script & fallback plan
 
 ---
 
@@ -83,9 +80,6 @@ ISFA/
 ├── LICENSE                          # Apache License 2.0
 ├── README.md                        # Quick-start overview (this file)
 ├── PROJECT_DEMONSTRATION_GUIDE.md   # Complete technical & CLI manual
-├── AUDIT_REPORT.md                  # Full source/test/runtime audit & fixes log
-├── PANEL_PREPARATION.md             # Panel defense guide & 45 technical Q&As
-├── PANEL_DEMO_RUNBOOK.md            # Focused live demonstration runbook
 ├── scripts/fetch_datasets.sh        # Official Kodak PNG suite downloader
 ├── examples/                        # Tracked 384x384 spatial & JPEG demo fixtures
 ├── data/                            # Datasets, manifests, source-grouped splits

@@ -35,3 +35,8 @@ data/covers/
 data/stego/
 data/pairs/
 data/generated/
+
+# Private panel and audit documents
+AUDIT_REPORT.md
+PANEL_PREPARATION.md
+PANEL_DEMO_RUNBOOK.md
